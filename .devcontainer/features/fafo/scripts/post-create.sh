@@ -113,6 +113,53 @@ rm -rf "$HOME/.gemini/extensions/superpowers"
 rm -rf "$HOME/.codex/superpowers"
 rm -f "$HOME/.agents/skills/superpowers"
 
+# The devcontainer is the isolation boundary for local agents. Keep Codex in
+# full-access mode inside it so nested flows such as Claude's /codex:review do
+# not block on Codex sandbox prompts that Claude cannot answer.
+CODEX_CONFIG="$HOME/.codex/config.toml"
+mkdir -p "$(dirname "$CODEX_CONFIG")"
+touch "$CODEX_CONFIG"
+
+# Remove the deprecated sandbox fallback re-created by older versions of this
+# setup script. Do this before any Codex command reads the persisted config.
+sed -i '/^[[:space:]]*use_legacy_landlock[[:space:]]*=/d' "$CODEX_CONFIG"
+
+ensure_top_level_toml_key() {
+  local key="$1"
+  local value="$2"
+
+  if grep -qE "^${key}[[:space:]]*=" "$CODEX_CONFIG"; then
+    sed -i -E "s|^${key}[[:space:]]*=.*|${key} = ${value}|" "$CODEX_CONFIG"
+    return
+  fi
+
+  awk -v line="${key} = ${value}" '
+    !inserted && /^\[/ { print line; inserted = 1 }
+    { print }
+    END { if (!inserted) print line }
+  ' "$CODEX_CONFIG" > "${CODEX_CONFIG}.tmp"
+  mv "${CODEX_CONFIG}.tmp" "$CODEX_CONFIG"
+}
+
+ensure_top_level_toml_key sandbox_mode '"danger-full-access"'
+ensure_top_level_toml_key approval_policy '"never"'
+
+enable_codex_feature_flag() {
+  local key="$1"
+
+  if grep -qE "^[[:space:]]*${key}[[:space:]]*=" "$CODEX_CONFIG"; then
+    sed -i -E "s|^[[:space:]]*${key}[[:space:]]*=.*|${key} = true|" "$CODEX_CONFIG"
+    return
+  fi
+
+  if grep -q '^\[features\]' "$CODEX_CONFIG"; then
+    sed -i "/^\[features\]/a ${key} = true" "$CODEX_CONFIG"
+    return
+  fi
+
+  printf '\n[features]\n%s = true\n' "$key" >> "$CODEX_CONFIG"
+}
+
 # Codex auto-syncs the openai/plugins repo to ~/.codex/.tmp/plugins on any
 # invocation. Trigger that sync explicitly so `codex plugin add` can resolve
 # `superpowers@openai-curated` at build time.
@@ -122,33 +169,12 @@ codex plugin marketplace list >/dev/null 2>&1 || true
 echo "Installing/updating superpowers for Codex..."
 codex plugin add superpowers@openai-curated || echo "⚠ Codex superpowers install failed (non-fatal)"
 # Enable multi-agent for subagent skills (dispatching-parallel-agents, subagent-driven-development)
-if ! grep -q 'multi_agent' "$HOME/.codex/config.toml" 2>/dev/null; then
-  printf '\n[features]\nmulti_agent = true\n' >> "$HOME/.codex/config.toml"
-fi
-# Bypass bwrap sandbox on Ubuntu 24.04 hosts where AppArmor blocks unprivileged
-# user namespaces (kernel.apparmor_restrict_unprivileged_userns=1). Codex falls
-# back to the Landlock LSM, which doesn't need userns. Symptom without this:
-# `bwrap --dev-bind / / --tmpfs /tmp echo ok` fails with "No permissions to
-# create new namespace", and `codex exec` / `/codex:rescue` hang or fail silently.
-if ! grep -q 'use_legacy_landlock' "$HOME/.codex/config.toml" 2>/dev/null; then
-  if grep -q '^\[features\]' "$HOME/.codex/config.toml" 2>/dev/null; then
-    # multi_agent block above already added [features] header — append under it
-    sed -i '/^\[features\]/a use_legacy_landlock = true' "$HOME/.codex/config.toml"
-  else
-    printf '\n[features]\nuse_legacy_landlock = true\n' >> "$HOME/.codex/config.toml"
-  fi
-fi
+enable_codex_feature_flag multi_agent
 # Enable Codex memories so context (preferences, conventions, pitfalls) carries
 # across threads. Not available in EEA/UK/CH at launch. Required team rules still
 # belong in AGENTS.md — memories are a local recall layer, not the source of truth.
 # https://developers.openai.com/codex/memories
-if ! grep -q '^memories = ' "$HOME/.codex/config.toml" 2>/dev/null; then
-  if grep -q '^\[features\]' "$HOME/.codex/config.toml" 2>/dev/null; then
-    sed -i '/^\[features\]/a memories = true' "$HOME/.codex/config.toml"
-  else
-    printf '\n[features]\nmemories = true\n' >> "$HOME/.codex/config.toml"
-  fi
-fi
+enable_codex_feature_flag memories
 
 # --- DeepWiki MCP for Codex (free, no-auth, public-repo wiki + Q&A) ---
 # Skip if already present so a user-initiated `codex mcp remove deepwiki` sticks
