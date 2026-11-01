@@ -64,6 +64,31 @@ link_into_volume "$FAFO_DATA/gh"               "$HOME/.config/gh"
 # it's regenerable and version-keyed, so a stale cache is worse than none.
 link_into_volume "$FAFO_DATA/zellij-config"    "$HOME/.config/zellij"
 
+# --- Shared Claude login (initializeCommand + mounts in devcontainer.json) ---
+# The host's ~/.config/fafo/claude/.credentials.json is bind-mounted over the
+# volume's copy. If the host file was missing when the container was created,
+# Docker puts a directory there instead and Claude silently stays logged out.
+if [ -d "$FAFO_DATA/claude/.credentials.json" ]; then
+  echo "⚠ Shared Claude login is broken: ~/.claude/.credentials.json is a directory."
+  echo "  On the host run: rm -rf ~/.config/fafo/claude/.credentials.json — then rebuild the devcontainer."
+fi
+
+# --- Skip Claude's first-run onboarding (theme picker + safety notice) ---
+# Each project has its own volume, so every new project would otherwise start
+# with onboarding. The per-folder trust prompt still shows. hasCompletedOnboarding
+# is undocumented, so this is best-effort. The global config lives at
+# ~/.claude/.claude.json because install.sh exports CLAUDE_CONFIG_DIR=$HOME/.claude.
+# An unparseable existing file is left alone rather than overwritten.
+node -e '
+  const fs = require("fs"), f = process.argv[1];
+  let j = {};
+  if (fs.existsSync(f)) j = JSON.parse(fs.readFileSync(f, "utf8"));
+  if (j.hasCompletedOnboarding !== true) {
+    j.hasCompletedOnboarding = true;
+    fs.writeFileSync(f, JSON.stringify(j, null, 2), { mode: 0o600 });
+  }
+' "$HOME/.claude/.claude.json" || echo "⚠ Claude onboarding skip failed (non-fatal)"
+
 # --- Install/update AI agent skills (best-effort — failures don't block container startup) ---
 
 echo "=== Setting up AI agent skills ==="

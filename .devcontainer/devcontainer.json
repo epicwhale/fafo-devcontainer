@@ -7,6 +7,15 @@
     "remoteUser": "vscode",
     "containerUser": "vscode",
     // ----------
+    // Shared Claude login: one credentials file on the host, bind-mounted into every FAFO
+    // devcontainer, so a single `/login` covers all projects. initializeCommand runs on the
+    // host and creates the file first (otherwise Docker creates a directory in its place).
+    // Remove both to keep per-project logins.
+    "initializeCommand": "mkdir -p ~/.config/fafo/claude && [ -f ~/.config/fafo/claude/.credentials.json ] || (umask 077 && printf '{}' > ~/.config/fafo/claude/.credentials.json)",
+    "mounts": [
+        "source=${localEnv:HOME}/.config/fafo/claude/.credentials.json,target=/fafo-data/claude/.credentials.json,type=bind"
+    ],
+    // ----------
     "features": {
         "./features/fafo": {},
         "ghcr.io/devcontainers/features/github-cli:1": {},

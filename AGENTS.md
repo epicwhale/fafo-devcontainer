@@ -40,6 +40,7 @@ devcontainer exec zsh
 - **No project-specific opinions** in the base. Runtimes, extensions, ports, and services are added per-project.
 - **Custom devcontainer feature** (`features/fafo/`) encapsulates all FAFO opinions — shell ergonomics, AI CLIs, volume management. Shell tool features are auto-installed via `dependsOn` (upstream-maintained). AI CLI installs are cached as a Docker layer.
 - **Named Docker volume** (`fafo-data`) persists AI tool config/state across container rebuilds via symlinks from `$HOME` dirs.
+- **Shared Claude login**: `devcontainer.json` bind-mounts the host's `~/.config/fafo/claude/.credentials.json` over `/fafo-data/claude/.credentials.json`, and its `initializeCommand` creates the file first. It must stay a bind mount of a file: Claude refuses a symlinked credentials file, and when it can't replace the mounted file it rewrites it in place. Don't share the whole volume across projects instead: many projects use `/workspaces/main`, so their `~/.claude/projects/` entries would collide.
 
 ## References
 - refer to updated [devcontainer feature development specifications](https://containers.dev/implementors/features/)

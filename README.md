@@ -11,6 +11,7 @@ I found myself fighting with a swamp of configuration and long-build times every
 - **`skills` CLI** — [vercel-labs/skills](https://github.com/vercel-labs/skills) package manager for agent skills — `skills add <pkg>` works across Claude, Codex, opencode, and more
 - **DeepWiki MCP** — pre-wired for Claude and Codex for instant Q&A on any public GitHub repo
 - **Persistent state** — named docker volume keeps your logins, configs, and conversation history across container rebuilds
+- **Shared Claude login** — `/login` once in any FAFO devcontainer and every other project (new or existing) is logged in too
 - **Shell** — zsh + starship + (fd, ripgrep, fzf, eza, zoxide) + lazygit (`lzg`) + lazydocker (`lzd`)
 
 
@@ -38,3 +39,11 @@ I found myself fighting with a swamp of configuration and long-build times every
 3. Start coding freely: type `cy`, `xy`, `ay`, or `opencode`
 
 Using devcontainer cli? `devcontainer up` then `devcontainer exec zsh`.
+
+## Shared Claude login
+
+Each project keeps its own volume (history, memory, settings), but the Claude login is one file on the host — `~/.config/fafo/claude/.credentials.json` — bind-mounted into every FAFO devcontainer. Run `/login` once in any of them; every other container picks it up, including token refreshes in already-running sessions. It's a full login, so Remote Control and claude.ai plugins work.
+
+- `initializeCommand` in `devcontainer.json` creates an empty placeholder on the host before the container starts. It never overwrites an existing login.
+- This file is separate from your host's own `~/.claude` login. Don't copy credentials between them: refresh tokens rotate, so two copies log each other out.
+- To keep a per-project login instead, delete `initializeCommand` and `mounts` from `devcontainer.json`.
